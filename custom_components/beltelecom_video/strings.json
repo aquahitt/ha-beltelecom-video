@@ -2,33 +2,41 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add a camera",
-        "description": "Use your Video Control account and the numeric camera ID from myvideo.beltelecom.by.",
+        "title": "Connect account",
+        "description": "Sign in to Video Control, then choose cameras.",
         "data": {
-          "name": "Camera name",
+          "name": "Account name",
           "username": "Login",
-          "password": "Password",
-          "camera_id": "Camera ID"
+          "password": "Password"
         }
       },
       "reauth_confirm": {
         "title": "Sign in again",
         "data": {
-          "username": "Login",
           "password": "Password"
+        }
+      },
+      "cameras": {
+        "title": "Select cameras",
+        "data": {
+          "selected": "Cameras",
+          "auto_add": "Automatically add new cameras"
         }
       }
     },
     "error": {
       "invalid_auth": "Check your login and password.",
       "cannot_connect": "Cannot reach the service. Try again later.",
-      "no_stream": "Check camera access, active sessions and HTTPS stream availability.",
-      "invalid_camera": "Enter a positive numeric camera ID.",
-      "missing_fields": "Complete all fields."
+      "missing_fields": "Complete all fields.",
+      "no_cameras": "No cameras available.",
+      "select_camera": "Select at least one camera."
     },
     "abort": {
-      "already_configured": "This camera is already configured.",
-      "reauth_successful": "Sign-in updated."
+      "already_configured": "Account already configured. Change its camera selection instead.",
+      "reauth_successful": "Sign-in updated.",
+      "no_cameras": "No cameras available.",
+      "not_loaded": "Restore the account connection first.",
+      "reconfigure_successful": "Camera selection updated."
     }
   }
 }

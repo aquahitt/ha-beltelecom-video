@@ -30,7 +30,7 @@ def response(status, data=None):
 def client(*responses, token="", last_login=0):
     session = MagicMock()
     session.post.side_effect = responses
-    return VideoClient(session, "demo", "example", 42, token, last_login), session.post
+    return VideoClient(session, "demo", "example", token, last_login), session.post
 
 
 @pytest.mark.parametrize("key", ["access_token", "token"])
@@ -38,7 +38,7 @@ async def test_initial_login_and_reuse(key):
     api, post = client(
         response(200, {key: "first"}), response(200, VIDEO), response(200, VIDEO)
     )
-    assert await asyncio.gather(api.stream_url(), api.stream_url()) == [URL, URL]
+    assert await asyncio.gather(api.stream_url(42), api.stream_url(42)) == [URL, URL]
     auth, video, again = post.call_args_list
     assert auth.args == (API + "/token",)
     assert auth.kwargs["json"] == {"login": "demo", "password": "example"}
@@ -57,7 +57,7 @@ async def test_rotate_after_401_and_release_previous():
         response(200, VIDEO),
         token="old",
     )
-    assert await api.stream_url() == URL
+    assert await api.stream_url(42) == URL
     assert api.token == "new"
     logout = post.call_args_list[2]
     assert logout.args == (API + "/logout",)
@@ -73,7 +73,7 @@ async def test_no_infinite_retry():
         token="old",
     )
     with pytest.raises(InvalidAuth):
-        await api.stream_url()
+        await api.stream_url(42)
     assert post.call_count == 4
 
 
@@ -85,14 +85,14 @@ async def test_proactive_renewal_and_failed_logout():
         response(200, VIDEO),
         token=f"header.{payload}.sig",
     )
-    assert await api.stream_url() == URL
+    assert await api.stream_url(42) == URL
     assert post.call_args_list[0].args == (API + "/token",)
 
 
 async def test_login_backoff():
     api, post = client(response(401), token="old", last_login=time.time())
     with pytest.raises(ServiceError) as exc:
-        await api.stream_url()
+        await api.stream_url(42)
     assert not isinstance(exc.value, InvalidAuth)
     assert post.call_count == 1
 
@@ -115,7 +115,7 @@ async def test_login_backoff():
 async def test_unusable_response(data):
     api, _ = client(response(200, data), token="ok")
     with pytest.raises(NoStream):
-        await api.stream_url()
+        await api.stream_url(42)
 
 
 @pytest.mark.parametrize(
@@ -131,7 +131,7 @@ async def test_unusable_response(data):
 async def test_login_errors_do_not_expose_body(status, error):
     api, _ = client(response(status, {"sensitive": "private"}))
     with pytest.raises(error) as exc:
-        await api.stream_url()
+        await api.stream_url(42)
     assert "private" not in str(exc.value)
 
 
@@ -139,6 +139,50 @@ async def test_timeout_and_backoff():
     api, post = client(TimeoutError("private"))
     for _ in range(2):
         with pytest.raises(ServiceError) as exc:
-            await api.stream_url()
+            await api.stream_url(42)
         assert "private" not in str(exc.value)
     assert post.call_count == 1
+
+
+async def test_discovery_uses_numeric_pages_and_shared_token():
+    api, post = client(
+        response(200, {"token": "shared"}), response(200, VIDEO), response(200, VIDEO)
+    )
+    api._session.get.side_effect = [
+        response(200, {"data": [{"id": 42, "name": "A"}], "meta": {"last_page": 2}}),
+        response(200, {"data": [{"id": 57, "name": "B"}]}),
+    ]
+    assert await api.cameras() == {"42": "A", "57": "B"}
+    assert [c.kwargs["params"]["page"] for c in api._session.get.call_args_list] == [1, 2]
+    await asyncio.gather(api.stream_url(42), api.stream_url(57))
+    assert post.call_count == 3
+    assert [c.kwargs["json"]["cameras"][0]["id"] for c in post.call_args_list[1:]] == [42, 57]
+
+
+async def test_duplicate_page_rejected():
+    api, _ = client(token="shared")
+    api._session.get.return_value = response(200, {"data": [{"id": 42}], "total": 2})
+    with pytest.raises(ServiceError):
+        await api.cameras()
+
+
+async def test_overlapping_unauthorized_requests_share_one_login():
+    api, _ = client(token="old")
+    barrier = asyncio.Barrier(2)
+    calls = []
+
+    async def request(endpoint, data, token=""):
+        calls.append(endpoint)
+        if endpoint == "token":
+            return {"token": "new"}
+        if endpoint == "logout":
+            return None
+        if token == "old":
+            await barrier.wait()
+            raise InvalidAuth
+        assert token == "new"
+        return VIDEO
+
+    api._request = request
+    assert await asyncio.gather(api.stream_url(7), api.stream_url(8)) == [URL, URL]
+    assert calls.count("token") == calls.count("logout") == 1

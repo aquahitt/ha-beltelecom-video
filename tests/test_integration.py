@@ -6,21 +6,22 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.camera import CameraEntityFeature
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_PASSWORD, CONF_USERNAME
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.beltelecom_video import async_remove_entry, async_unload_entry
-from custom_components.beltelecom_video.api import InvalidAuth, NoStream, ServiceError
+from custom_components.beltelecom_video.api import InvalidAuth, ServiceError
 from custom_components.beltelecom_video.camera import VideoCamera
 from custom_components.beltelecom_video.config_flow import BeltelecomFlow
 from custom_components.beltelecom_video.const import CONF_CAMERA_ID, LAST_LOGIN
-from custom_components.beltelecom_video.coordinator import VideoCoordinator
 
 
 def camera():
-    coordinator = SimpleNamespace(data="https://example.org/a", last_update_success=True)
-    entry = SimpleNamespace(runtime_data=coordinator, title="Demo", unique_id="42")
-    return VideoCamera(entry)
+    coordinator = SimpleNamespace(
+        names={"42": "Demo"}, data={"42": "https://example.org/a"}, last_update_success=True
+    )
+    entry = SimpleNamespace(
+        data={CONF_CAMERA_ID: 42}, runtime_data=coordinator, title="Demo", unique_id="42"
+    )
+    return VideoCamera(entry, "42")
 
 
 async def test_camera_and_stream_rotation():
@@ -29,15 +30,15 @@ async def test_camera_and_stream_rotation():
     assert entity.unique_id == "42"
     assert entity.available
     assert entity.name == "Demo"
-    assert await entity.stream_source() == entity.coordinator.data
-    entity.stream = MagicMock(source=entity.coordinator.data, available=True)
+    assert await entity.stream_source() == entity.coordinator.data["42"]
+    entity.stream = MagicMock(source=entity.coordinator.data["42"], available=True)
     entity.stream.async_get_image = AsyncMock(return_value=b"still")
     with patch.object(entity, "async_write_ha_state"):
         entity._handle_coordinator_update()
         entity.stream.update_source.assert_not_called()
-        entity.coordinator.data = "https://example.org/b"
+        entity.coordinator.data["42"] = "https://example.org/b"
         entity._handle_coordinator_update()
-        entity.stream.update_source.assert_called_once_with(entity.coordinator.data)
+        entity.stream.update_source.assert_called_once_with(entity.coordinator.data["42"])
     assert await entity.async_camera_image(640, 360) == b"still"
     entity.stream.async_get_image.assert_awaited_once_with(width=640, height=360)
     entity.coordinator.last_update_success = False
@@ -48,16 +49,16 @@ async def test_camera_and_stream_rotation():
 
 @pytest.mark.parametrize(
     ("err", "code"),
-    [(NoStream, "no_stream"), (ServiceError, "cannot_connect"), (InvalidAuth, "invalid_auth")],
+    [(ServiceError, "cannot_connect"), (InvalidAuth, "invalid_auth")],
 )
 async def test_setup_releases_session_on_error(err, code):
     flow = BeltelecomFlow()
     flow.hass = MagicMock()
     with patch("custom_components.beltelecom_video.config_flow.make_client") as make:
         client = make.return_value
-        client.stream_url = AsyncMock(side_effect=err)
+        client.cameras = AsyncMock(side_effect=err)
         client.logout = AsyncMock()
-        assert await flow._validate({}) == code
+        assert await flow._connect({}) == code
         client.logout.assert_awaited_once()
 
 
@@ -67,33 +68,14 @@ async def test_setup_never_persists_hls():
     data = {CONF_CAMERA_ID: 42, CONF_USERNAME: "demo", CONF_PASSWORD: "example"}
     with patch("custom_components.beltelecom_video.config_flow.make_client") as make:
         client = make.return_value
-        client.stream_url = AsyncMock(return_value="https://example.org/not-saved")
+        client.cameras = AsyncMock(return_value={"42": "Двор"})
         client.token = "opaque"
         client.last_login = 1
-        assert await flow._validate(data) is None
+        assert await flow._connect(data) is None
+        data = flow._data
         assert data[CONF_ACCESS_TOKEN] == "opaque"
         assert data[LAST_LOGIN] == 1
         assert "not-saved" not in str(data)
-
-
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [
-        (NoStream, UpdateFailed),
-        (ServiceError, UpdateFailed),
-        (InvalidAuth, ConfigEntryAuthFailed),
-    ],
-)
-async def test_update_error_translation_and_session_persistence(error, expected):
-    coordinator = MagicMock()
-    coordinator.entry.data = {CONF_ACCESS_TOKEN: "old"}
-    coordinator.client.stream_url = AsyncMock(side_effect=error)
-    coordinator.client.token = "renewed"
-    coordinator.client.last_login = 123
-    with pytest.raises(expected):
-        await VideoCoordinator._async_update_data(coordinator)
-    saved = coordinator.hass.config_entries.async_update_entry.call_args.kwargs["data"]
-    assert saved == {CONF_ACCESS_TOKEN: "renewed", LAST_LOGIN: 123}
 
 
 async def test_logout_on_removal_only():

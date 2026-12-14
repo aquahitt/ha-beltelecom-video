@@ -3,7 +3,7 @@
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .coordinator import VideoCoordinator, VideoEntry, make_client
+from .coordinator import VideoCoordinator, VideoEntry, make_client, siblings
 
 PLATFORMS = [Platform.CAMERA]
 
@@ -24,4 +24,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: VideoEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: VideoEntry) -> None:
     """Release this session on explicit removal only."""
+    if siblings(hass, entry):
+        return
     await make_client(hass, dict(entry.data)).logout()
