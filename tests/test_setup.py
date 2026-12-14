@@ -2,7 +2,6 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     CONF_ACCESS_TOKEN,
@@ -16,27 +15,21 @@ from homeassistant.core import HomeAssistant
 from custom_components.beltelecom_video import async_setup_entry, async_unload_entry, camera
 from custom_components.beltelecom_video.api import VideoClient
 from custom_components.beltelecom_video.config_flow import BeltelecomFlow
-from custom_components.beltelecom_video.const import CONF_CAMERA_ID
+from custom_components.beltelecom_video.const import AUTO_ADD, SELECTED
 
 FORM = {
     CONF_NAME: "Двор",
     CONF_USERNAME: "demo",
     CONF_PASSWORD: "example",
-    CONF_CAMERA_ID: "0042",
 }
 
 
-@pytest.mark.parametrize("raw", ["", "-3", "4.5", "0", "1" * 19])
-async def test_invalid_id_never_opens_session(raw):
+async def test_empty_selection():
     flow = BeltelecomFlow()
-    flow.hass = MagicMock()
-    with (
-        patch.object(flow, "async_show_form") as form,
-        patch.object(VideoClient, "_post") as post,
-    ):
-        await flow.async_step_user({**FORM, CONF_CAMERA_ID: raw})
-        assert form.call_args.kwargs["errors"] == {CONF_CAMERA_ID: "invalid_camera"}
-        post.assert_not_called()
+    flow._catalog = {"42": "Demo"}
+    with patch.object(flow, "async_show_form") as form:
+        await flow.async_step_cameras({SELECTED: []})
+        assert form.call_args.kwargs["errors"] == {"base": "select_camera"}
 
 
 async def test_form_to_live_camera(tmp_path):
@@ -50,13 +43,17 @@ async def test_form_to_live_camera(tmp_path):
     renewed = "https://video.example.org/next.m3u8"
     with (
         patch("custom_components.beltelecom_video.coordinator.async_get_clientsession"),
+        patch.object(flow, "_async_current_entries", return_value=[]),
+        patch.object(flow, "async_show_form"),
         patch.object(
             VideoClient,
-            "_post",
+            "_request",
             side_effect=[
                 {"token": "opaque"},
+                {"data": [{"id": 42, "name": "Двор"}, {"id": 43, "name": "B"}]},
+                {"data": [{"id": 42, "name": "Двор"}, {"id": 43, "name": "B"}]},
                 [{"url": source}],
-                [{"url": source}],
+                {"data": [{"id": 42, "name": "Двор"}, {"id": 43, "name": "B"}]},
                 [{"url": renewed}],
             ],
         ) as post,
@@ -65,10 +62,11 @@ async def test_form_to_live_camera(tmp_path):
         patch.object(flow, "async_create_entry") as create,
     ):
         await flow.async_step_user(FORM)
-        identify.assert_awaited_once_with("42")
+        identify.assert_awaited_once()
         duplicates.assert_called_once()
+        await flow.async_step_cameras({SELECTED: ["42"], AUTO_ADD: False})
         data = create.call_args.kwargs["data"]
-        assert data[CONF_CAMERA_ID] == 42
+        assert data[SELECTED] == {"42": "Двор"}
         assert data[CONF_ACCESS_TOKEN] == "opaque"
         assert source not in str(data)
         entry = MagicMock(
@@ -89,6 +87,9 @@ async def test_form_to_live_camera(tmp_path):
         assert source not in str(entity.state_attributes)
         await entry.runtime_data.async_refresh()
         assert await entity.stream_source() == renewed
-        assert [c.args[0] for c in post.await_args_list] == ["token"] + ["cameras/video"] * 3
+        assert [c.args[0] for c in post.await_args_list] == ["token", "cameras"] + [
+            "cameras",
+            "cameras/video",
+        ] * 2
         assert await async_unload_entry(hass, entry)
         await entry.runtime_data.async_shutdown()

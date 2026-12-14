@@ -65,34 +65,37 @@ def _stream_url(response: Any) -> str:
 
 
 class VideoClient:
-    """Manage one camera session. Never expose signed URLs in errors."""
+    """Manage one account session. Never expose signed URLs in errors."""
 
     def __init__(
         self,
         session: ClientSession,
         username: str,
         password: str,
-        camera_id: int,
         token: str = "",
         last_login: float = 0,
     ) -> None:
         self._session = session
         self._username = username
         self._password = password
-        self._camera_id = camera_id
+        self._requests = asyncio.Semaphore(4)
         self.token = token
         self.last_login = last_login
         self._lock = asyncio.Lock()
+        self.previous_sessions: set[str] = set()
 
-    async def _post(self, endpoint: str, data: dict[str, Any], token: str = "") -> Any:
-        headers = {"Accept": "application/json", "User-Agent": "HomeAssistant-Beltelecom/1.0"}
+    async def _request(self, endpoint: str, data: dict[str, Any], token: str = "") -> Any:
+        headers = {"Accept": "application/json", "User-Agent": "HomeAssistant-Beltelecom/1.1"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
             async with (
                 asyncio.timeout(20),
-                self._session.post(
-                    f"{API}/{endpoint}", json=data, headers=headers, allow_redirects=False
+                (self._session.get if endpoint == "cameras" else self._session.post)(
+                    f"{API}/{endpoint}",
+                    **({"params": data} if endpoint == "cameras" else {"json": data}),
+                    headers=headers,
+                    allow_redirects=False,
                 ) as response,
             ):
                 if response.status == 401 or (endpoint == "token" and response.status == 403):
@@ -107,16 +110,23 @@ class VideoClient:
         except (ClientError, TimeoutError, ValueError, LookupError):
             raise ServiceError from None
 
+    async def adopt(self, authenticated: "VideoClient") -> None:
+        """Keep existing listeners on the same client after reauthentication."""
+        async with self._lock:
+            self._password = authenticated._password
+            self.token = authenticated.token
+            self.last_login = authenticated.last_login
+
     async def logout(self) -> None:
         """Best-effort cleanup of this integration's session."""
         if self.token:
             with suppress(ServiceError):
-                await self._post("logout", {}, self.token)
+                await self._request("logout", {}, self.token)
             self.token = ""
 
     async def _login(self) -> None:
         self.last_login = time.time()
-        result = await self._post(
+        result = await self._request(
             "token", {"login": self._username, "password": self._password}
         )
         if not isinstance(result, dict):
@@ -132,31 +142,77 @@ class VideoClient:
         previous, self.token = self.token, token
         if previous and previous != token:
             with suppress(ServiceError):
-                await self._post("logout", {}, previous)
+                await self._request("logout", {}, previous)
 
-    async def _video(self) -> str:
-        result = await self._post(
-            "cameras/video", {"cameras": [{"id": self._camera_id}], "source": "hls"}, self.token
-        )
-        return _stream_url(result)
-
-    async def stream_url(self) -> str:
-        """Refresh ahead of expiry and retry an unauthorized request only once."""
+    async def _authorized(self, endpoint: str, data: dict[str, Any]) -> Any:
         async with self._lock:
             now = time.time()
             exp = _expiry(self.token)
             can_login = now - self.last_login >= LOGIN_INTERVAL
-            # Short-lived tokens must not cause a fresh login every poll.
             renew = exp and exp - now <= min(RENEW_BEFORE, max(60, (exp - self.last_login) / 5))
+            refreshed = False
             if not self.token or (renew and can_login):
                 if not can_login:
                     raise ServiceError
                 await self._login()
-                return await self._video()
+                refreshed = True
+            token = self.token
+        try:
+            return await self._request(endpoint, data, token)
+        except InvalidAuth:
+            async with self._lock:
+                if token == self.token:
+                    if refreshed:
+                        raise
+                    if time.time() - self.last_login < LOGIN_INTERVAL:
+                        raise ServiceError from None
+                    await self._login()
+                token = self.token
+            return await self._request(endpoint, data, token)
+
+    async def stream_url(self, camera_id: int) -> str:
+        async with self._requests:
+            return _stream_url(
+                await self._authorized(
+                    "cameras/video", {"cameras": [{"id": camera_id}], "source": "hls"}
+                )
+            )
+
+    async def cameras(self) -> dict[str, str]:
+        """Follow numeric pages only, never send credentials to a response URL."""
+        cameras = {}
+        for page in range(1, 101):
+            result = await self._authorized("cameras", {"page": page, "per_page": 100})
+            if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+                raise ServiceError
+            before = len(cameras)
+            for item in result["data"]:
+                if not isinstance(item, dict):
+                    continue
+                key = str(item.get("id", ""))
+                if not (key.isascii() and key.isdecimal() and len(key) <= 18 and int(key) > 0):
+                    continue
+                key = str(int(key))
+                name = item.get("name") or item.get("title")
+                cameras[key] = (
+                    name.strip() if isinstance(name, str) and name.strip() else f"Camera {key}"
+                )
+            meta = result.get("meta") or result
+            links = result.get("links") or {}
+            if not isinstance(meta, dict) or not isinstance(links, dict):
+                raise ServiceError
             try:
-                return await self._video()
-            except InvalidAuth:
-                if not can_login:
-                    raise ServiceError from None
-            await self._login()
-            return await self._video()
+                more = (
+                    bool(links.get("next") or result.get("next_page_url"))
+                    or int(meta.get("last_page", page)) > page
+                    or int(meta.get("total", 0)) > len(cameras)
+                )
+            except (ValueError, TypeError, OverflowError):
+                raise ServiceError from None
+            if result["data"] and len(cameras) == before:
+                raise ServiceError
+            if not more:
+                return cameras
+            if not result["data"]:
+                raise ServiceError
+        raise ServiceError
