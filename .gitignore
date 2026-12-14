@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+*.log
+*.zip
+.storage/
+secrets.yaml
+.token
+.last_login
+configuration.yaml

@@ -1,0 +1,22 @@
+name: Ошибка
+description: Проблема установки, подключения или просмотра
+body:
+  - type: markdown
+    attributes:
+      value: Удалите логины, пароли, ID камер, токены, URL потоков и частные кадры. Для уязвимостей используйте Security.
+  - type: input
+    id: versions
+    attributes:
+      label: Версии Home Assistant и Beltelecom Video, способ установки
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить ошибку, что ожидали и что произошло
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Обезличенный текст ошибки

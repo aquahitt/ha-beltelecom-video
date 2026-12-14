@@ -1,0 +1,13 @@
+{
+  "domain": "beltelecom_video",
+  "name": "Beltelecom Video",
+  "codeowners": ["@aquahitt"],
+  "config_flow": true,
+  "dependencies": ["stream"],
+  "documentation": "https://github.com/aquahitt/ha-beltelecom-video",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/aquahitt/ha-beltelecom-video/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

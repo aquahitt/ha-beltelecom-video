@@ -1,0 +1,34 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Дадаць камеру",
+        "description": "Увядзіце даныя для ўваходу ў «Відэакантроль» і лічбавы ID камеры з myvideo.beltelecom.by.",
+        "data": {
+          "name": "Назва камеры",
+          "username": "Лагін",
+          "password": "Пароль",
+          "camera_id": "ID камеры"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Увайдзіце зноў",
+        "data": {
+          "username": "Лагін",
+          "password": "Пароль"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Праверце лагін і пароль.",
+      "cannot_connect": "Сэрвіс недаступны. Паўтарыце спробу пазней.",
+      "no_stream": "Праверце ID камеры, правы доступу, колькасць актыўных сеансаў і даступнасць патоку HTTPS.",
+      "invalid_camera": "Увядзіце дадатны цэлы лік.",
+      "missing_fields": "Запоўніце ўсе палі."
+    },
+    "abort": {
+      "already_configured": "Гэта камера ўжо наладжана.",
+      "reauth_successful": "Даныя для ўваходу абноўлены."
+    }
+  }
+}
