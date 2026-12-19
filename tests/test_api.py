@@ -186,3 +186,42 @@ async def test_overlapping_unauthorized_requests_share_one_login():
     api._request = request
     assert await asyncio.gather(api.stream_url(7), api.stream_url(8)) == [URL, URL]
     assert calls.count("token") == calls.count("logout") == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"data": [{"id": 1}, None]},
+        {"data": [{"id": 1}, {"id": "x"}]},
+        {"data": [{"id": 1}], "meta": {"current_page": 2}},
+    ],
+)
+async def test_invalid_catalog_page(bad):
+    api, _ = client(token="shared")
+    api._session.get.return_value = response(200, bad)
+    with pytest.raises(ServiceError):
+        await api.cameras()
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "retry"),
+    [
+        (403, {}, False),
+        (429, {}, False),
+        (503, {"Retry-After": "900"}, False),
+        (503, {}, True),
+        (502, {}, True),
+        (500, {}, True),
+        (504, {}, True),
+    ],
+)
+async def test_video_retry_classification(status, headers, retry):
+    from custom_components.beltelecom_video.api import TemporaryError
+
+    failure = response(status)
+    failure.headers = headers
+    api, post = client(failure, token="shared")
+    with pytest.raises(ServiceError) as error:
+        await api.stream_url(42)
+    assert isinstance(error.value, TemporaryError) is retry
+    assert post.call_count == 1

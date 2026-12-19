@@ -3,7 +3,9 @@
 import asyncio
 import logging
 from datetime import timedelta
-from typing import Any
+from time import monotonic
+from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_PASSWORD, CONF_USERNAME
@@ -12,8 +14,11 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .api import InvalidAuth, ServiceError, VideoClient
+from .api import InvalidAuth, NoStream, ServiceError, TemporaryError, VideoClient
 from .const import AUTO_ADD, CONF_CAMERA_ID, DOMAIN, KNOWN, LAST_LOGIN, SELECTED
+
+if TYPE_CHECKING:
+    from homeassistant.components.stream import Stream
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,16 +89,39 @@ class VideoCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self.client = shared_client(hass, entry)
         self.catalog: dict[str, str] = {}
         self.names = selected(entry)
+        self.catalog_status = "unknown"
+        self.status: dict[str, str] = {}
+        self.previews: dict[str, str] = {}
+        self.streams: WeakValueDictionary[str, Stream] = WeakValueDictionary()
+        self.source_changes = 0
+        self.source_recoveries = 0
+        self.full_refreshes = 0
+        self._full_due = 0.0
+        self._retry: dict[str, tuple[float, int]] = {}
+
+    @property
+    def pending_retries(self) -> int:
+        return len(self._retry)
+
+    async def async_catalog(self) -> dict[str, str]:
+        """Read a fresh selection without starting or changing any streams."""
+        try:
+            catalog = await self.client.cameras()
+        finally:
+            self.save_session()
+        reserved = {key for other in siblings(self.hass, self.entry) for key in selected(other)}
+        return {k: v for k, v in catalog.items() if k not in reserved}
 
     async def _discover(self) -> None:
         try:
-            catalog = await self.client.cameras()
+            self.catalog = await self.async_catalog()
+            self.catalog_status = "ok" if self.catalog else "empty"
         except InvalidAuth:
             raise
         except ServiceError:
+            self.catalog_status = "error"
+            self.catalog = {}
             return
-        reserved = {key for other in siblings(self.hass, self.entry) for key in selected(other)}
-        self.catalog = {k: v for k, v in catalog.items() if k not in reserved}
         if not self.entry.data.get(AUTO_ADD):
             return
         known = set(self.entry.data.get(KNOWN, self.names))
@@ -107,17 +135,28 @@ class VideoCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
                 data={
                     **self.entry.data,
                     SELECTED: dict(self.names),
-                    KNOWN: sorted(known | set(catalog)),
+                    KNOWN: sorted(known | set(self.catalog)),
                 },
             )
 
     async def _stream(self, key: str) -> str | None:
+        delay = self._retry.pop(key, (0, 30))[1]
         try:
-            return await self.client.stream_url(int(key))
+            url = await self.client.stream_url(int(key))
         except InvalidAuth:
             raise
+        except TemporaryError:
+            self.status[key] = "temporary_error"
+            delay = min(240, delay * 2)
+            self._retry[key] = (monotonic() + delay, delay)
+        except NoStream:
+            self.status[key] = "no_stream"
         except ServiceError:
-            return None
+            self.status[key] = "error"
+        else:
+            self.status[key] = "ok"
+            return url
+        return None
 
     def save_session(self) -> None:
         if self.catalog:
@@ -141,18 +180,49 @@ class VideoCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
 
     async def _async_update_data(self) -> dict[str, str | None]:
         try:
-            await self._discover()
-            keys = list(self.names)
-            results = await asyncio.gather(
-                *(self._stream(k) for k in keys), return_exceptions=True
-            )
-            data = {}
-            for key, result in zip(keys, results, strict=True):
+            # Core rounds scheduled callbacks to the nearest second.
+            now = monotonic() + 1
+            keys = [key for key, (due, _) in self._retry.items() if due <= now]
+            full = not keys or now >= self._full_due
+            if full:
+                await self._discover()
+                keys = list(self.names)
+                self._retry.clear()
+
+            data = dict(self.data or {})
+            remaining = len(keys)
+
+            async def refresh(key: str) -> None:
+                nonlocal remaining
+                source = await self._stream(key)
+                if source != data.get(key):
+                    self.previews.pop(key, None)
+                    if source and key in data:
+                        if data[key]:
+                            self.source_changes += 1
+                        else:
+                            self.source_recoveries += 1
+                data[key] = source
+                remaining -= 1
+                # Publish intermediate snapshots without rescheduling Core's timer.
+                if remaining and self.data is not None and self.data.get(key) != data[key]:
+                    self.data = dict(data)
+                    self.async_update_listeners()
+
+            results = await asyncio.gather(*(refresh(k) for k in keys), return_exceptions=True)
+            for result in results:
                 if isinstance(result, BaseException):
                     raise result
-                data[key] = result
+            finished = monotonic()
+            if full:
+                self.full_refreshes += 1
+                self._full_due = finished + 600
+            next_due = min([self._full_due, *(due for due, _ in self._retry.values())])
+            self.update_interval = timedelta(seconds=max(1, next_due - finished))
             return data
         except InvalidAuth:
+            self._retry.clear()
+            self.update_interval = timedelta(minutes=10)
             raise ConfigEntryAuthFailed("Sign in to Beltelecom Video again") from None
         finally:
             self.save_session()
