@@ -29,3 +29,12 @@ jobs:
       - run: python -m pip install -r requirements-test.txt
       - run: ruff check && ruff format --check
       - run: python -m pytest -q
+      - name: Test the release ZIP in a clean configuration directory
+        run: |
+          git archive --format=zip -o beltelecom_video.zip HEAD custom_components/beltelecom_video
+          config_dir="$(mktemp -d)"
+          unzip -q beltelecom_video.zip -d "$config_dir"
+          cp -R tests pyproject.toml "$config_dir/"
+          cd "$config_dir"
+          test -f custom_components/beltelecom_video/manifest.json
+          python -m pytest -q

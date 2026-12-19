@@ -16,7 +16,11 @@ from custom_components.beltelecom_video.const import CONF_CAMERA_ID, LAST_LOGIN
 
 def camera():
     coordinator = SimpleNamespace(
-        names={"42": "Demo"}, data={"42": "https://example.org/a"}, last_update_success=True
+        names={"42": "Demo"},
+        previews={},
+        streams={},
+        data={"42": "https://example.org/a"},
+        last_update_success=True,
     )
     entry = SimpleNamespace(
         data={CONF_CAMERA_ID: 42}, runtime_data=coordinator, title="Demo", unique_id="42"
@@ -32,6 +36,7 @@ async def test_camera_and_stream_rotation():
     assert entity.name == "Demo"
     assert await entity.stream_source() == entity.coordinator.data["42"]
     entity.stream = MagicMock(source=entity.coordinator.data["42"], available=True)
+    entity.stream.update_source.side_effect = lambda url: setattr(entity.stream, "source", url)
     entity.stream.async_get_image = AsyncMock(return_value=b"still")
     with patch.object(entity, "async_write_ha_state"):
         entity._handle_coordinator_update()

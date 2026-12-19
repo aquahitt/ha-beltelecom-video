@@ -20,6 +20,10 @@ class ServiceError(Exception):
     """The service could not complete this request."""
 
 
+class TemporaryError(ServiceError):
+    """A network or server failure eligible for a bounded retry."""
+
+
 class InvalidAuth(ServiceError):
     """The credentials were rejected."""
 
@@ -85,7 +89,7 @@ class VideoClient:
         self.previous_sessions: set[str] = set()
 
     async def _request(self, endpoint: str, data: dict[str, Any], token: str = "") -> Any:
-        headers = {"Accept": "application/json", "User-Agent": "HomeAssistant-Beltelecom/1.1"}
+        headers = {"Accept": "application/json", "User-Agent": "HomeAssistant-Beltelecom/1.2"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
@@ -102,12 +106,22 @@ class VideoClient:
                     raise InvalidAuth
                 if response.status == 403 and endpoint == "cameras/video":
                     raise NoStream
+                if (
+                    endpoint == "cameras/video"
+                    and response.status in (500, 502, 503, 504)
+                    and "Retry-After" not in response.headers
+                ):
+                    raise TemporaryError
                 if not 200 <= response.status < 300:
                     raise ServiceError
                 if endpoint == "logout":
                     return None
                 return await response.json(content_type=None)
-        except (ClientError, TimeoutError, ValueError, LookupError):
+        except (ClientError, TimeoutError):
+            if endpoint == "cameras/video":
+                raise TemporaryError from None
+            raise ServiceError from None
+        except (ValueError, LookupError):
             raise ServiceError from None
 
     async def adopt(self, authenticated: "VideoClient") -> None:
@@ -188,10 +202,10 @@ class VideoClient:
             before = len(cameras)
             for item in result["data"]:
                 if not isinstance(item, dict):
-                    continue
+                    raise ServiceError
                 key = str(item.get("id", ""))
                 if not (key.isascii() and key.isdecimal() and len(key) <= 18 and int(key) > 0):
-                    continue
+                    raise ServiceError
                 key = str(int(key))
                 name = item.get("name") or item.get("title")
                 cameras[key] = (
@@ -202,6 +216,8 @@ class VideoClient:
             if not isinstance(meta, dict) or not isinstance(links, dict):
                 raise ServiceError
             try:
+                if int(meta.get("current_page", page)) != page:
+                    raise ServiceError
                 more = (
                     bool(links.get("next") or result.get("next_page_url"))
                     or int(meta.get("last_page", page)) > page

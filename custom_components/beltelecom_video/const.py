@@ -7,3 +7,5 @@ LAST_LOGIN = "last_login"
 SELECTED = "selected"
 AUTO_ADD = "auto_add"
 KNOWN = "known"
+
+ALIASES = "aliases"

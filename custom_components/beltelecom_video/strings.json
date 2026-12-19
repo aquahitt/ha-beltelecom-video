@@ -20,7 +20,15 @@
         "title": "Select cameras",
         "data": {
           "selected": "Cameras",
-          "auto_add": "Automatically add new cameras"
+          "auto_add": "Automatically add new cameras",
+          "edit_names": "Customize camera names"
+        }
+      },
+      "names": {
+        "title": "Camera names",
+        "description": "Enter names for the selected cameras or leave fields blank to use Beltelecom names. Names set in Home Assistant entity settings take precedence.",
+        "data": {
+          "allow_duplicates": "Keep duplicate names"
         }
       }
     },
@@ -29,9 +37,13 @@
       "cannot_connect": "Cannot reach the service. Try again later.",
       "missing_fields": "Complete all fields.",
       "no_cameras": "No cameras available.",
-      "select_camera": "Select at least one camera."
+      "select_camera": "Select at least one camera.",
+      "invalid_name": "Use up to 100 characters without line breaks or control characters.",
+      "duplicate_names": "Names repeat. Change them or allow duplicates."
     },
     "abort": {
+      "selection_changed": "Camera selection changed. Reopen the settings.",
+      "cannot_connect": "Cannot reach the service. Try again later.",
       "already_configured": "Account already configured. Change its camera selection instead.",
       "reauth_successful": "Sign-in updated.",
       "no_cameras": "No cameras available.",
