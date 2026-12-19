@@ -1,5 +1,8 @@
 """Home Assistant camera backed by a rotating HLS source."""
 
+import asyncio
+
+from av.error import InvalidDataError
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.stream import Stream
 from homeassistant.core import HomeAssistant, callback
@@ -10,6 +13,7 @@ from .const import ALIASES, CONF_CAMERA_ID
 from .coordinator import VideoCoordinator, VideoEntry
 
 PARALLEL_UPDATES = 0
+PREVIEW_TIMEOUT = 6
 
 
 async def async_setup_entry(
@@ -83,15 +87,39 @@ class VideoCamera(CoordinatorEntity[VideoCoordinator], Camera):
         source = self.source
         if not source:
             return None
+        previews = self.coordinator.previews
         try:
             stream = await self.async_create_stream()
-            image = await stream.async_get_image(width=width, height=height) if stream else None
+            if not stream or self.source != source:
+                return None
+            image = await stream.async_get_image(width=width, height=height)
+            if not image and self.source == source:
+                # Starting Core's worker does not guarantee a decodable keyframe yet.
+                previews[self.key] = "waiting"
+                try:
+                    async with asyncio.timeout(PREVIEW_TIMEOUT):
+                        image = await stream.async_get_image(
+                            width=width, height=height, wait_for_next_keyframe=True
+                        )
+                except TimeoutError:
+                    if self.source == source:
+                        previews[self.key] = "timeout"
+                    return None
+        except asyncio.CancelledError:
+            if self.source == source and previews.get(self.key) == "waiting":
+                previews.pop(self.key, None)
+            raise
+        except InvalidDataError:
+            if self.source == source:
+                previews[self.key] = "decode_error"
+            return None
         except Exception:
             if self.source == source:
-                self.coordinator.previews[self.key] = "failed"
+                previews[self.key] = "failed"
             raise
-        if self.source == source:
-            self.coordinator.previews[self.key] = "ok" if image else "failed"
+        if self.source != source:
+            return None
+        previews[self.key] = "ok" if image else "no_frame"
         return image
 
     @callback

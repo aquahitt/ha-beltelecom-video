@@ -1,5 +1,6 @@
 """Test the integration against Home Assistant classes without a live account."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -92,3 +93,83 @@ async def test_logout_on_removal_only():
         make.assert_not_called()
         await async_remove_entry(hass, entry)
         make.return_value.logout.assert_awaited_once()
+
+
+async def test_first_preview_reuses_stream():
+    entity = camera()
+
+    async def get_image(*, width, height, wait_for_next_keyframe=False):
+        assert (width, height) == (640, 360)
+        if wait_for_next_keyframe:
+            assert entity.coordinator.previews["42"] == "waiting"
+            return b"jpeg"
+        return None
+
+    stream = MagicMock()
+    stream.async_get_image = AsyncMock(side_effect=get_image)
+    with patch.object(entity, "async_create_stream", return_value=stream) as create:
+        assert await entity.async_camera_image(640, 360) == b"jpeg"
+        create.assert_awaited_once()
+    assert stream.async_get_image.await_count == 2
+    assert entity.coordinator.previews["42"] == "ok"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_preview_wait_is_bounded_and_cancellable(cancel):
+    entity = camera()
+    waiting = asyncio.Event()
+
+    async def get_image(**kwargs):
+        if kwargs.get("wait_for_next_keyframe"):
+            waiting.set()
+            await asyncio.Event().wait()
+        return None
+
+    stream = MagicMock()
+    stream.async_get_image = get_image
+    with (
+        patch.object(entity, "async_create_stream", return_value=stream),
+        patch(
+            "custom_components.beltelecom_video.camera.PREVIEW_TIMEOUT",
+            1 if cancel else 0.03,
+            create=True,
+        ),
+    ):
+        task = asyncio.create_task(entity.async_camera_image())
+        await asyncio.wait_for(waiting.wait(), timeout=2)
+        if cancel:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert "42" not in entity.coordinator.previews
+        else:
+            assert await asyncio.wait_for(task, timeout=2) is None
+            assert entity.coordinator.previews["42"] == "timeout"
+
+
+async def test_preview_rejects_late_frame():
+    entity = camera()
+
+    async def get_image(**kwargs):
+        if kwargs.get("wait_for_next_keyframe"):
+            entity.coordinator.data["42"] = "new"
+            entity.coordinator.previews.clear()
+            return b"old"
+        return None
+
+    stream = MagicMock()
+    stream.async_get_image = get_image
+    with patch.object(entity, "async_create_stream", return_value=stream):
+        assert await entity.async_camera_image() is None
+    assert not entity.coordinator.previews
+
+
+async def test_preview_decode_error():
+    from av.error import InvalidDataError
+
+    entity = camera()
+    stream = MagicMock()
+    stream.async_get_image = AsyncMock(side_effect=[None, InvalidDataError(1, "private")])
+    with patch.object(entity, "async_create_stream", return_value=stream):
+        assert await entity.async_camera_image() is None
+    assert entity.coordinator.previews == {"42": "decode_error"}
