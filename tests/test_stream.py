@@ -79,7 +79,7 @@ async def resume_after_idle(camera, stream, base, hass, entry):
     return output
 
 
-@pytest.mark.parametrize("scenario", ["rotation", "expired", "idle"])
+@pytest.mark.parametrize("scenario", ["rotation", "expired", "idle", "preview"])
 async def test_hls_rotations(tmp_path, scenario):
     rounds = int(os.environ.get("BTC_ROTATIONS", "3")) if scenario == "rotation" else 1
     advance = int(os.environ.get("BTC_SEGMENTS", "4")) if scenario == "rotation" else 4
@@ -128,6 +128,15 @@ async def test_hls_rotations(tmp_path, scenario):
         output = stream.add_provider("hls", timeout=1 if scenario == "idle" else None)
         assert isinstance(output, HlsStreamOutput)
         with patch.object(camera, "async_write_ha_state"):
+            if scenario == "preview":
+                try:
+                    image = await camera.async_camera_image()
+                    assert image and image.startswith(bytes.fromhex("ffd8"))
+                    assert coord.previews == {"1": "ok"}
+                    assert stream.get_diagnostics()["start_worker"] == 1
+                finally:
+                    await stream.remove_provider(output)
+                return
             await stream.start()
             try:
                 for generation in range(rounds + 1):

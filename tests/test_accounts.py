@@ -581,7 +581,7 @@ async def test_diagnostics_preview_and_rotation(home):
     assert c.client.stream_url.await_count == 1
     stream = MagicMock()
     stream.async_get_image = AsyncMock(
-        side_effect=[b"private-frame", None, TimeoutError("private")]
+        side_effect=[b"private-frame", None, None, TimeoutError("private")]
     )
     with patch.object(entity, "async_create_stream", return_value=stream):
         assert await entity.async_camera_image()
@@ -592,7 +592,7 @@ async def test_diagnostics_preview_and_rotation(home):
         assert (await report())["previews"] == {"not_checked": 1}
         assert (await report())["source_changes"] == 1
         assert await entity.async_camera_image() is None
-        assert (await report())["previews"] == {"failed": 1}
+        assert (await report())["previews"] == {"no_frame": 1}
         with pytest.raises(TimeoutError):
             await entity.async_camera_image()
         await c.async_refresh()
@@ -603,7 +603,7 @@ async def test_diagnostics_preview_and_rotation(home):
         assert diag["source_recoveries"] == 1
         assert diag["previews"] == {"not_checked": 1}
         assert diag["full_refreshes"] == 5
-        assert stream.async_get_image.await_count == 3
+        assert stream.async_get_image.await_count == 4
 
 
 async def test_old_preview_cannot_confirm_new_source(home):
