@@ -5,6 +5,7 @@ import asyncio
 from av.error import InvalidDataError
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.stream import Stream
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -14,6 +15,7 @@ from .coordinator import VideoCoordinator, VideoEntry
 
 PARALLEL_UPDATES = 0
 PREVIEW_TIMEOUT = 6
+LEGACY_STREAM = (MAJOR_VERSION, MINOR_VERSION) < (2026, 12)
 
 
 async def async_setup_entry(
@@ -78,7 +80,14 @@ class VideoCamera(CoordinatorEntity[VideoCoordinator], Camera):
     @callback
     def _sync_source(self) -> None:
         if self.stream and (source := self.source) and self.stream.source != source:
-            self.stream.update_source(source)
+            # Before 2026.12, update_source shares a stop event with retry and
+            # shutdown. Waking a sleeping worker drops HLS, and scheduling a
+            # restart while idle can prevent the next stop. Both paths read
+            # stream.source on their next start without needing a wake-up.
+            if LEGACY_STREAM and (not self.stream.available or not self.stream.outputs()):
+                self.stream.source = source
+            else:
+                self.stream.update_source(source)
 
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None

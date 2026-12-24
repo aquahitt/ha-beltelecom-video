@@ -63,6 +63,35 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
           window.moving = true;
         }""")
         page.add_script_tag(path=CARD)
+        page.evaluate("""async () => {
+          const C = customElements.get("beltelecom-live");
+          const config = {type:"custom:beltelecom-live", ...C.getStubConfig(), extra:42};
+          const editor = await C.getConfigElement();
+          const demo = {attributes:{friendly_name:"Demo"},state:"idle"};
+          const hass = {language:"ru", states:{"camera.a":demo, "camera.b":demo, "light.c":demo}};
+          const preview = new C();
+          preview.preview = true;
+          preview.setConfig(config);
+          preview.hass = hass;
+          editor.setConfig(config);
+          editor.hass = hass;
+          document.body.append(editor, preview);
+          const input = editor.shadowRoot.querySelector("select");
+          if (input.options.length !== 3 || input.value || input.options[1].text === input.options[2].text)
+            throw Error("camera choices");
+          let result;
+          editor.addEventListener("config-changed", e => result = e.detail.config);
+          input.value = "camera.b";
+          input.dispatchEvent(new Event("change"));
+          if (result.entity !== "camera.b" || result.extra !== 42 || config.entity)
+            throw Error("invalid update");
+          preview.setConfig(result);
+          await Promise.resolve();
+          if (window.mounts || window.customCards.filter(x=>x.type==="beltelecom-live").length !== 1)
+            throw Error("preview should not start live");
+          editor.remove();
+          preview.remove();
+        }""")
         page.evaluate("""() => {
           window.card = document.createElement("beltelecom-live");
           card.setConfig({entity:"camera.demo"});

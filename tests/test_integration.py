@@ -173,3 +173,14 @@ async def test_preview_decode_error():
     with patch.object(entity, "async_create_stream", return_value=stream):
         assert await entity.async_camera_image() is None
     assert entity.coordinator.previews == {"42": "decode_error"}
+
+
+@pytest.mark.parametrize("available,active", [(False, True), (True, False)])
+async def test_legacy_rotation_preserves_backoff_and_idle(available, active):
+    entity = camera()
+    stream = entity.stream = MagicMock(source="old", available=available)
+    stream.outputs.return_value = {"hls": object()} if active else {}
+    with patch("custom_components.beltelecom_video.camera.LEGACY_STREAM", True, create=True):
+        entity._sync_source()
+    stream.update_source.assert_not_called()
+    assert stream.source == entity.source

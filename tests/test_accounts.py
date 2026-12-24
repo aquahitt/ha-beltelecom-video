@@ -3,13 +3,18 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.components.camera import Camera
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from custom_components.beltelecom_video.api import InvalidAuth, NoStream, ServiceError
-from custom_components.beltelecom_video.camera import VideoCamera, async_setup_entry
+from custom_components.beltelecom_video.camera import (
+    LEGACY_STREAM,
+    VideoCamera,
+    async_setup_entry,
+)
 from custom_components.beltelecom_video.config_flow import BeltelecomFlow
 from custom_components.beltelecom_video.const import (
     AUTO_ADD,
@@ -450,7 +455,8 @@ async def test_registry_rename_and_native_override(home):
     from homeassistant.helpers import entity_registry as er
 
     home.config_entries.async_wait_initialized = AsyncMock()
-    dr.async_setup(home)
+    if hasattr(dr, "async_setup"):
+        dr.async_setup(home)
     await dr.async_load(home, load_empty=True)
     await er.async_load(home, load_empty=True)
     registry = er.async_get(home)
@@ -477,11 +483,16 @@ async def test_registry_rename_and_native_override(home):
     e.data["aliases"] = {"42": "Двор"}
     again = register()
     assert again.entity_id == initial.entity_id
-    assert er.async_get_legacy_friendly_name(home, again) == "Парадная"
+    assert again.name == "Парадная"
+    if hasattr(er, "async_get_legacy_friendly_name"):
+        assert er.async_get_legacy_friendly_name(home, again) == "Парадная"
 
 
 async def test_names_form_serialization_and_conflict(home):
-    import probatio
+    try:
+        from probatio import to_field_list
+    except ImportError:
+        from voluptuous_serialize import convert as to_field_list
     from homeassistant.helpers import config_validation as cv
 
     e = entry("account", "demo", selected={"42": "Provider"}, aliases={"42": "Вход"})
@@ -497,7 +508,7 @@ async def test_names_form_serialization_and_conflict(home):
         await flow.async_step_reconfigure()
         await flow.async_step_cameras({SELECTED: ["42"], "edit_names": True})
         schema = form.call_args.kwargs["data_schema"]
-        data = probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
+        data = to_field_list(schema, custom_serializer=cv.custom_serializer)
         assert data[0]["name"] == "Provider · 42"
         assert "text" in data[0]["selector"]
         e.data["aliases"]["42"] = "Concurrent"
@@ -654,18 +665,16 @@ async def test_rotation_while_core_loads_settings(home):
 
     with (
         patch.object(entity, "async_write_ha_state"),
-        patch(
-            "homeassistant.components.camera.entity.get_dynamic_camera_stream_settings", rotate
-        ),
-        patch("homeassistant.components.camera.entity.create_stream", create),
+        patch(f"{Camera.__module__}.get_dynamic_camera_stream_settings", rotate),
+        patch(f"{Camera.__module__}.create_stream", create),
     ):
         stream = await entity.async_create_stream()
         assert stream.source == "private-new"
         assert await entity.async_create_stream() is stream
-        assert stream.get_diagnostics()["update_source"] == 1
+        assert stream.get_diagnostics().get("update_source", 0) == int(not LEGACY_STREAM)
         assert not stream.outputs()
         result = await async_get_config_entry_diagnostics(home, e)
-        assert result["streams"]["update_source"] == 1
+        assert result["streams"]["update_source"] == int(not LEGACY_STREAM)
         assert result["streams"]["hls_outputs"] == 0
         assert "private" not in str(result)
 

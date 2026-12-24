@@ -60,7 +60,105 @@ class DayTest {
   }
 }
 
+const messages = {
+  en: ["Camera", "Choose a camera", "Live video will appear on the dashboard",
+    "Check the camera and your permissions", "Camera unavailable", "Disconnected from Home Assistant",
+    "Live camera with automatic playback recovery", "Card helpers unavailable"],
+  ru: ["Камера", "Выберите камеру", "Эфир будет доступен на панели",
+    "Проверьте выбранную камеру и права доступа", "Камера недоступна", "Нет связи с Home Assistant",
+    "Прямой эфир с автоматическим восстановлением", "Не удалось загрузить компоненты панели"],
+  be: ["Камера", "Выберыце камеру", "Эфір будзе даступны на панэлі",
+    "Праверце выбраную камеру і правы доступу", "Камера недаступная", "Няма сувязі з Home Assistant",
+    "Прамы эфір з аўтаматычным аднаўленнем", "Не ўдалося загрузіць кампаненты панэлі"],
+};
+
+function labels(hass) {
+  const lang = (hass?.language || navigator.language).split("-")[0];
+  return messages[lang] || messages.en;
+}
+
+class LiveEditor extends HTMLElement {
+  #config;
+  #hass;
+  #choices;
+  #select;
+
+  constructor() {
+    super();
+    const root = this.attachShadow({mode: "open"});
+    root.innerHTML = `<style>
+      :host { display:block; padding: 8px 0; color:var(--primary-text-color) }
+      label { display:grid; gap:8px }
+      select { width:100%; min-width:0; height:48px; padding:10px; font:inherit;
+        color:inherit; background:var(--card-background-color, Canvas);
+        border:1px solid var(--secondary-text-color, GrayText); border-radius:8px }
+      span { font-weight:500 }
+    </style><label><span></span><select required></select></label>`;
+    this.#select = root.querySelector("select");
+    this.#select.addEventListener("change", () => {
+      if (!this.#select.value) return;
+      this.#config = {...this.#config, entity: this.#select.value};
+      this.dispatchEvent(new CustomEvent("config-changed", {
+        bubbles:true, composed:true, detail:{config:this.#config},
+      }));
+    });
+  }
+
+  setConfig(config) { this.#config = config; this.#render(); }
+  set hass(value) { this.#hass = value; this.#render(); }
+
+  #render() {
+    if (!this.#config || !this.#hass) return;
+    const text = labels(this.#hass);
+    const selected = this.#config.entity || "";
+    const choices = Object.entries(this.#hass.states)
+      .filter(([id]) => id.startsWith("camera."))
+      .map(([id, state]) => [id, state.attributes.friendly_name || id])
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    if (selected && !this.#hass.states[selected]) choices.unshift([selected, text[4]]);
+    const signature = JSON.stringify([text[0], text[1], choices]);
+    if (signature !== this.#choices) {
+      this.#choices = signature;
+      this.shadowRoot.querySelector("span").textContent = text[0];
+      const prompt = new Option(text[1], "");
+      prompt.disabled = true;
+      this.#select.replaceChildren(prompt, ...choices.map(([id, name]) =>
+        new Option(name === id ? id : name + " · " + id, id)));
+    }
+    this.#select.value = selected;
+  }
+}
+
 class BeltelecomLive extends HTMLElement {
+  static getConfigElement() { return document.createElement("beltelecom-live-editor"); }
+  static getStubConfig() { return {entity:""}; }
+
+  #preview = false;
+  set preview(value) {
+    if (this.#preview === Boolean(value)) return;
+    this.#preview = Boolean(value);
+    this.#resume();
+  }
+
+  #notice = document.createElement("ha-card");
+
+  #message() {
+    const text = labels(this.#hass);
+    if (!this.#entity) return text[1];
+    if (this.#hass.connected === false) return text[5];
+    const state = this.#hass.states[this.#entity]?.state;
+    if (!state) return text[3];
+    if (["unavailable","unknown","off"].includes(state)) return text[4];
+    if (this.#preview) return text[2];
+    return "";
+  }
+
+  #show(message) {
+    this.#notice.style.cssText = "display:block;padding:16px;overflow-wrap:anywhere";
+    this.#notice.textContent = message;
+    if (!this.contains(this.#notice)) this.prepend(this.#notice);
+  }
+
   #test;
   #deadline;
   #hass;
@@ -74,7 +172,7 @@ class BeltelecomLive extends HTMLElement {
   #delay = 20000;
 
   setConfig({ entity }) {
-    if (!/^camera\.[a-z0-9_]+$/.test(entity)) throw Error("Expected camera.entity_id");
+    if (entity && !/^camera\.[a-z0-9_]+$/.test(entity)) throw Error("Expected camera.entity_id");
     if (this.#entity === entity) return;
     this.#entity = entity;
     this.#delay = 20000;
@@ -85,7 +183,12 @@ class BeltelecomLive extends HTMLElement {
 
   set hass(value) {
     this.#hass = value;
-    if (this.#view) this.#view.hass = value;
+    if (this.#view) {
+      this.#view.hass = value;
+      const message = this.#message();
+      if (message) this.#show(message);
+      else this.#notice.remove();
+    }
     else this.#resume();
   }
 
@@ -113,6 +216,13 @@ class BeltelecomLive extends HTMLElement {
     clearInterval(this.#timer);
     this.#timer = undefined;
     if (!this.isConnected) return;
+    if (!this.#hass) return;
+    if (this.#preview || !this.#entity) {
+      this.#view = undefined;
+      this.replaceChildren();
+      this.#show(this.#message());
+      return;
+    }
     if (this.#test) {
       if (!this.contains(this.#test.panel)) this.append(this.#test.panel);
       if (this.#test.record(document.hidden ? "hidden" : "starting")) {
@@ -121,7 +231,12 @@ class BeltelecomLive extends HTMLElement {
         return;
       }
     }
-    if (document.hidden || !this.#entity || !this.#hass) return;
+    if (document.hidden) return;
+    if (!this.#view && this.#message()) {
+      this.#show(this.#message());
+      return;
+    }
+    this.#notice.remove();
     if (!this.#helpers) {
       if (this.#loading) return;
       this.#loading = true;
@@ -131,7 +246,7 @@ class BeltelecomLive extends HTMLElement {
         this.#resume();
       }, () => {
         this.#loading = false;
-        this.textContent = "Home Assistant card helpers unavailable";
+        this.#show(labels(this.#hass)[7]);
       });
       return;
     }
@@ -186,6 +301,17 @@ class BeltelecomLive extends HTMLElement {
   }
 }
 
+if (!customElements.get("beltelecom-live-editor")) {
+  customElements.define("beltelecom-live-editor", LiveEditor);
+}
 if (!customElements.get("beltelecom-live")) {
   customElements.define("beltelecom-live", BeltelecomLive);
+}
+const cards = window.customCards ??= [];
+if (!cards.some(card => card.type === "beltelecom-live")) {
+  cards.push({
+    type: "beltelecom-live", name: "Beltelecom Live", preview: false,
+    description: labels()[6],
+    documentationURL: "https://github.com/aquahitt/ha-beltelecom-video",
+  });
 }
