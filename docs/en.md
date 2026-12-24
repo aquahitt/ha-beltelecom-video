@@ -14,7 +14,7 @@ Each login shares one session across its cameras. Home Assistant refreshes the c
 
 Credentials and the provider token are stored in Home Assistant. Protect backups and redact logs. No archive browsing, PTZ, talkback or motion events. [MIT](../LICENSE) · [Russian guide](guide.md) · [Video v1.0](https://github.com/aquahitt/ha-beltelecom-video/releases/download/v1.0.0/demo.mp4).
 
-### Beltelecom Live in 1.3.0 Beta 2
+### Beltelecom Live in 1.3.0
 
 The integration loads its dashboard module automatically. After setup, reload the page, add **Beltelecom Live**, choose a camera by name and entity ID and save. If you previously installed the JS manually, remove only the old /local/beltelecom-live.js resource and refresh the browser. Keep the file to restore the resource if you roll back. Existing dashboard configurations remain valid. The wrapper recreates the built-in live picture card after 20 seconds without progress, backing off to 120 seconds. Checks stop in hidden tabs. The standard more-info dialog is unchanged. If HA changes its internal player markup, revert to the built-in card.
 

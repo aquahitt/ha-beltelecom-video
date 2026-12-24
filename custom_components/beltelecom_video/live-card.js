@@ -90,6 +90,7 @@ class LiveEditor extends HTMLElement {
       :host { display:block; padding: 8px 0; color:var(--primary-text-color) }
       label { display:grid; gap:8px }
       select { width:100%; min-width:0; height:48px; padding:10px; font:inherit;
+        overflow:hidden; text-overflow:ellipsis;
         color:inherit; background:var(--card-background-color, Canvas);
         border:1px solid var(--secondary-text-color, GrayText); border-radius:8px }
       span { font-weight:500 }
