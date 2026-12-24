@@ -7,7 +7,11 @@
 
 Проверьте, что камера открывается на [портале провайдера](https://myvideo.beltelecom.by/) под вашей учётной записью. Закройте просмотр перед проверкой в Home Assistant. Нужен доступ из сети Home Assistant к API и видеосерверам Белтелекома.
 
-### Через HACS
+### Через Marketplace с Core 2026.11
+
+В **Настройки → Marketplace → Добавить по ссылке** укажите `https://github.com/aquahitt/ha-beltelecom-video`. Выберите **Beltelecom Video** и нужную версию, установите её и перезапустите Home Assistant. Для тестовой сборки убедитесь, что выбрали `v1.3.0b2`. [Переход с HACS на Marketplace](https://www.hacs.xyz/docs/marketplace/).
+
+### Через HACS до Core 2026.11
 
 В этом релизе используется пользовательский репозиторий. [Справка HACS](https://www.hacs.xyz/docs/faq/custom_repositories/).
 
