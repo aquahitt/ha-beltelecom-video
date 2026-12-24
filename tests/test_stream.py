@@ -16,7 +16,7 @@ from homeassistant.components.stream.core import StreamSettings
 from homeassistant.components.stream.hls import HlsStreamOutput
 from homeassistant.core import HomeAssistant
 
-from custom_components.beltelecom_video.camera import VideoCamera
+from custom_components.beltelecom_video.camera import LEGACY_STREAM, VideoCamera
 from custom_components.beltelecom_video.diagnostics import async_get_config_entry_diagnostics
 
 
@@ -172,7 +172,8 @@ async def test_hls_rotations(tmp_path, scenario):
                 stats = (await async_get_config_entry_diagnostics(hass, entry))["streams"]
                 print(stats)
                 failures = int(scenario == "expired")
-                assert stats["update_source"] == rounds + failures
+                deferred = int(LEGACY_STREAM and scenario in ("expired", "idle"))
+                assert stats["update_source"] == rounds + failures - deferred
                 assert stats["start_worker"] == rounds + 1 + failures
                 assert stats["worker_error"] == failures
                 assert stats["unavailable"] == 0

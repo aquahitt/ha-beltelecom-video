@@ -29,7 +29,7 @@
 
 ![Три шага от установки через HACS до эфира. Схематичная анимация.](docs/media/connect.gif)
 
-1. **Установите интеграцию.** [Откройте репозиторий в HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=aquahitt&repository=ha-beltelecom-video&category=integration), подтвердите добавление, загрузите **Beltelecom Video** и перезапустите Home Assistant. [Ручная установка и ZIP](docs/guide.md#install).
+1. **Установите интеграцию.** В Core 2026.11 и новее откройте [Marketplace](docs/guide.md#install) и добавьте по ссылке `https://github.com/aquahitt/ha-beltelecom-video`. В предыдущих версиях [откройте репозиторий в HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=aquahitt&repository=ha-beltelecom-video&category=integration), подтвердите добавление, загрузите **Beltelecom Video** и перезапустите Home Assistant. [Ручная установка и ZIP](docs/guide.md#install).
 2. **Подключите аккаунт.** Откройте [добавление интеграции](https://my.home-assistant.io/redirect/config_flow_start/?domain=beltelecom_video) или выберите **Настройки → Устройства и службы → Добавить интеграцию → Beltelecom Video**. Задайте название аккаунта, введите логин и пароль, затем [выберите камеры](docs/guide.md#camera-id). Для каждого логина используется один сеанс.
 3. **Добавьте карточку.** Откройте сущность камеры и выберите «Добавить на панель». Для постоянного эфира на открытой панели используйте карточку ниже.
 
@@ -41,7 +41,7 @@ show_name: true
 show_state: false
 ```
 
-В 1.2.0 для панелей с постоянным просмотром доступна [дополнительная карточка с восстановлением эфира](docs/guide.md#live-recovery). Её нужно подключить отдельно.
+В 1.3.0 модуль [Beltelecom Live](docs/guide.md#live-recovery) подключается автоматически. В редакторе панели выберите карточку и укажите камеру. После обновления с 1.2.x уберите прежнюю ручную ссылку на JS.
 
 Замените `camera.dvor` реальным идентификатором сущности из Home Assistant. Чтобы открывать видео по нажатию, смените `live` на `auto`. [Параметры карточки](https://www.home-assistant.io/dashboards/picture-entity/).
 
