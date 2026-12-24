@@ -262,6 +262,8 @@ class BeltelecomLive extends HTMLElement {
       type: "picture-entity",
       entity: this.#entity,
       camera_view: "live",
+      show_name: true,
+      show_state: false,
     });
     view.hass = this.#hass;
     this.#view = view;

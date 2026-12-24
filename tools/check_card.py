@@ -46,6 +46,7 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
             createCardElement(config) {
               if (config.type !== "picture-entity" || config.camera_view !== "live"
                   || config.entity !== "camera.demo") throw Error("wrong config");
+              window.liveConfig = config;
               window.mounts++;
               const view = document.createElement("div");
               const video = document.createElement("video");
@@ -95,8 +96,22 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
         page.evaluate("""() => {
           window.card = document.createElement("beltelecom-live");
           card.setConfig({entity:"camera.demo"});
-          window.ha = card.hass = {connected:true, states: {"camera.demo": {state:"idle"}}};
+          window.ha = card.hass = {language:"ru",connected:true, states: {"camera.demo": {state:"idle"}}};
           document.querySelector("main").append(card);
+        }""")
+
+        page.evaluate("""() => {
+          if (liveConfig.show_state !== false || liveConfig.show_name !== true)
+            throw Error("Live card must show only the camera name");
+          const checkNotice = (hass, expected) => {
+            card.hass = hass;
+            const notice = card.querySelector("ha-card")?.textContent;
+            if (notice !== expected) throw Error("Unexpected camera notice");
+          };
+          checkNotice({...ha, connected:false}, "Нет связи с Home Assistant");
+          checkNotice({...ha, states:{"camera.demo":{state:"unavailable"}}}, "Камера недоступна");
+          checkNotice(ha, undefined);
+          if (ha.states["camera.demo"].state !== "idle") throw Error("Entity state changed");
         }""")
 
         def check(seconds, expected):
