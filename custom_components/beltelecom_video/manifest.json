@@ -1,7 +1,7 @@
 {
   "domain": "beltelecom_video",
-  "after_dependencies": ["frontend", "http"],
   "name": "Beltelecom Video",
+  "after_dependencies": ["frontend", "http"],
   "codeowners": ["@aquahitt"],
   "config_flow": true,
   "dependencies": ["stream"],
