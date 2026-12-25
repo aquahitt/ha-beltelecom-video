@@ -101,8 +101,8 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
         }""")
 
         page.evaluate("""() => {
-          if (liveConfig.show_state !== false || liveConfig.show_name !== true)
-            throw Error("Live card must show only the camera name");
+          if (liveConfig.show_state !== false || liveConfig.show_name !== false)
+            throw Error("No HA overlay on the video");
           const checkNotice = (hass, expected) => {
             card.hass = hass;
             const notice = card.querySelector("ha-card")?.textContent;
@@ -133,7 +133,7 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
         page.evaluate("moving = true")
         check(45, 2)
         page.evaluate("moving = false")
-        page.evaluate("manualPause = true")
+        page.evaluate("moving = false; manualPause = true")
         check(60, 2)
         page.evaluate("manualPause = false; ha.connected = false")
         check(90, 2)
@@ -155,12 +155,51 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
         page.evaluate("card.remove()")
         check(180, 7)
         page.evaluate("document.body.append(card)")
+        # Detaching releases the player, even in unlimited live mode.
+        assert page.evaluate("mounts") == 8
         assert report()["stalls"] == 2
         page.clock.fast_forward(86400000)
         assert report()["finished"] and report()["missingSeconds"] > 80000
         assert not page.evaluate("card.querySelector('div') !== null")
         page.evaluate("card.remove()")
-        check(180, 7)
+        check(180, 8)
+        page.evaluate("""() => {
+          history.replaceState(null, '', '/');
+          window.saver = document.createElement("beltelecom-live");
+          saver.setConfig({entity:"camera.demo",stop_in_background:true});
+          saver.hass = {...ha,fetchWithAuth:async () => new Response("",{status:503})};
+          window.moving = true;
+          document.body.append(saver);
+        }""")
+        check(1, 9)
+        other.bring_to_front()
+        check(15, 9)
+        page.bring_to_front()
+        check(1, 9)
+        other.bring_to_front()
+        check(32, 9)
+        assert page.locator("beltelecom-viewer").count() == 0
+        page.bring_to_front()
+        check(1, 10)
+        page.evaluate("moving = false; manualPause = true")
+        other.bring_to_front()
+        check(33, 10)
+        page.bring_to_front()
+        check(5, 10)
+        assert page.locator("beltelecom-snapshot").count() == 1
+        page.evaluate("""() => {
+          moving = true; manualPause = false;
+          saver.setConfig({entity:"camera.demo",playback:"on_demand"});
+          saver.querySelector("beltelecom-snapshot").shadowRoot.querySelector(".play").click();
+        }""")
+        check(1, 11)
+        other.bring_to_front()
+        check(35, 11)
+        page.bring_to_front()
+        check(40, 11)
+        assert page.locator("beltelecom-viewer").count() == 0
+        assert page.get_by_text("Снимок недоступен").is_visible()
+        page.evaluate("saver.remove()")
         # Real media clock, independent of the deterministic timer checks above.
         media = context.new_page()
         media.add_script_tag(path=CARD)
@@ -188,6 +227,14 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as profile:
         }""")
         media.wait_for_function("player.currentTime > 1", timeout=8000)
         assert not media.locator("beltelecom-live pre").count()
+        media.evaluate("window.original = player")
+        media.locator(".toggle").click()
+        media.locator("nav button").last.click()
+        media.wait_for_function("player.currentTime > 2")
+        assert media.locator("dialog:modal").count() == 1
+        media.locator(".toggle").click()
+        media.wait_for_function("!document.fullscreenElement")
+        assert media.evaluate("player === original && mounts === 1 && !player.paused")
         other.bring_to_front()
         assert media.evaluate("document.hidden")
         media.evaluate("player.srcObject = null")
