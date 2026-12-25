@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beltelecom Live · Timer</title>
+<style>body{font:16px system-ui;margin:12px}test-feed{display:grid;place-items:center;aspect-ratio:16/9;background:#123;color:white}output{display:block;margin-top:12px}</style>
+<script src="../custom_components/beltelecom_video/live-card.js"></script>
+<main></main><output>Testing…</output>
+<script>
+const card=document.createElement("beltelecom-live");
+const editor=document.createElement("beltelecom-live-editor");
+const hass={language:"ru",connected:true,states:{"camera.a":{state:"idle",attributes:{}},"camera.b":{state:"idle",attributes:{}}}};
+const config={entity:"camera.a",playback:"on_demand",auto_snapshot:false,auto_stop_seconds:30};
+let mounts=0,released=0;
+window.loadCardHelpers=async()=>({createCardElement({entity}){
+  mounts++;
+  const feed=document.createElement("test-feed");
+  feed.textContent=entity;
+  const video=document.createElement("video");
+  video.preload="none";
+  video.src="data:application/vnd.apple.mpegurl,";
+  video.load=()=>{if(!video.hasAttribute("src"))released++};
+  feed.attachShadow({mode:"open"}).append(video);
+  return feed;
+}});
+const play=()=>card.querySelector("beltelecom-snapshot").shadowRoot.querySelector(".play").click();
+const countdown=()=>card.querySelector("beltelecom-viewer")?.shadowRoot.querySelector(".countdown")?.textContent;
+const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+const result=document.querySelector("output");
+async function run(){
+  editor.hass=hass;
+  editor.setConfig({entity:"camera.a",extra:42});
+  const field=editor.shadowRoot.querySelector(".duration");
+  let changed;
+  editor.addEventListener("config-changed",e=>changed=e.detail.config);
+  check(field?.value==="0","default");
+  for(const seconds of [30,60,180,300,900,0]){
+    field.value=String(seconds);
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+    check(changed.extra===42 && changed.auto_stop_seconds===(seconds||undefined),"editor");
+  }
+  for(const bad of [-1,1,30.5,"30",true,null,3600]){
+    let rejected=false;
+    try{card.setConfig({...config,auto_stop_seconds:bad})}catch{rejected=true}
+    check(rejected,"validation");
+  }
+  card.setConfig(config);
+  card.hass=hass;
+  document.querySelector("main").append(card);
+  check(!mounts,"standby");
+  play();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  check(countdown()==="0:30" && mounts===1,"countdown");
+  const controls=card.querySelector("beltelecom-viewer").shadowRoot;
+  const bottom=controls.querySelector(".stage").getBoundingClientRect().bottom;
+  for(const k of [".toggle",".stop",".countdown",".name"])
+    check(controls.querySelector(k).getBoundingClientRect().top>=bottom,"overlap");
+  result.textContent="RUN";
+  if (location.search === "?profiles") return;
+  setTimeout(()=>{
+    card.hass={...hass};
+    card.setConfig({...config});
+  },8000);
+  setTimeout(()=>{
+    const stopped=()=>!card.querySelector("test-feed,beltelecom-viewer") &&
+      card.querySelector("beltelecom-snapshot")?.hidden===false;
+    if(!released){result.textContent="FAIL release";return}
+    if(!stopped()){result.textContent="FAIL expiry";return}
+    card.hass=hass;
+    if(!stopped()){result.textContent="FAIL resumed";return}
+    play();
+    if(countdown()!=="0:30"){result.textContent="FAIL restart";return}
+    card.querySelector("beltelecom-viewer").shadowRoot.querySelector(".stop").click();
+    result.textContent=stopped()?"PASS":"FAIL stop";
+  },31000);
+}
+run().catch(e=>result.textContent="FAIL "+e.message);
+</script>

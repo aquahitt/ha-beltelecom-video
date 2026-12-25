@@ -14,7 +14,31 @@ Each login shares one session across its cameras. Home Assistant refreshes the c
 
 Credentials and the provider token are stored in Home Assistant. Protect backups and redact logs. No archive browsing, PTZ, talkback or motion events. [MIT](../LICENSE) · [Russian guide](guide.md) · [Video v1.0](https://github.com/aquahitt/ha-beltelecom-video/releases/download/v1.0.0/demo.mp4).
 
-### Beltelecom Live in 1.3.1
+### Beltelecom Live in 1.4.0
+
+Choose `profile: eco` for on-demand playback without an initial snapshot, a three-minute limit and a five-second background delay. Use `profile: standard` for autoplay, a 15-minute limit and a 30-second delay. Both stop when fully off screen. Use `profile: monitor` for continuous viewing with controls hidden until interaction. Explicit settings override the YAML profile. The editor saves individual settings.
+
+Set `stop_offscreen` and `stop_in_background` independently. Both use `background_seconds` (0, 5, 15, 30 or 60). Set `monitor_mode: true` to hide the controls when idle. Leaving the page releases the player in every profile. Inspect `playbackDiagnostics` on the card element for the last 20 local playback events. No images or URLs are logged.
+
+Set `auto_stop_seconds` to `30`, `60`, `180`, `300` or `900` to limit a viewing session. The countdown includes startup, pauses and reconnections. Switching cameras in live mode keeps the same deadline. After expiry, press the play button to start a new session. Reloading the page restarts live mode.
+
+For a shared dashboard, try `playback: on_demand`, `auto_snapshot: false` and `auto_stop_seconds: 180`. For a dedicated monitor, use a separate card with `playback: live`, `stop_in_background: false` and `auto_stop_seconds: 0` (unlimited by default). Other viewers keep their streams. HA may keep HLS active briefly after the last viewer stops.
+
+Choose the primary camera and use **Add camera** for more entities, including cameras from different accounts. Reorder with ↑ or ↓ and remove with ×. In YAML, keep `entity` and optionally add `additional_entities: [camera.parking, camera.entrance]`. Switch with arrows, the dropdown or a horizontal swipe in the normal view. Close the expanded view before switching. Reloading resets the selection. Single-camera cards keep their original layout.
+
+Switching removes the previous player and cancels pending snapshot requests. A single selection waits 220 ms. Taps less than 1.4 seconds apart defer loading for 1.5 seconds.
+
+**Save data while browsing cameras** defaults to on for multi-camera live cards. At 2–5 second intervals, the first two changes start video normally. From the third change the card waits for the previous interval plus half a second, up to 5.5 seconds. Switching again restarts the timer. Intermediate selections do not play live video during this delay. Normal stream startup time follows. Press **Play now** to bypass the delay. Disable the option in the editor or set `save_on_switch: false` to keep the previous behavior. On-demand and single-camera cards are unaffected.
+
+While waiting, the card can show a labeled still from the selected camera. It keeps up to four frames in memory, displays only frames under 30 seconds old and makes no extra requests for them. On-demand cards return to preview or the placeholder. HA can retain previous upstream streams for a while even with only one player in this card.
+
+Choose **Live** (existing default) or **On demand** in the editor. On demand requests one authenticated snapshot and starts video only on tap. The timestamp indicates receipt, not capture. Refresh manually with ↻ or start playback even if the preview fails. Stop with ■ to return to the previous image.
+
+Disable **Load snapshot on open** (`auto_snapshot: false`) for a placeholder without camera requests until you explicitly refresh or play.
+
+YAML options are `playback: live` or `playback: on_demand` and `stop_in_background: true` or `false`. Background stop defaults to enabled only for on-demand cards. After the configured delay (30 seconds by default), the card releases its player. If the browser suspends timers this may happen on return. Live mode resumes unless paused manually. On-demand mode waits for a tap. A snapshot can start an upstream stream. HA timeouts, preload settings and other viewers affect provider traffic.
+
+Use the expand button below the video for fullscreen or an expanded tab view in narrower windows or when fullscreen is restricted. Pinch or use + and − for digital zoom up to 4×. Drag to pan. Tap the scale or press 0 to reset. Tap the video to show controls. Close with × or Escape. Zoom resets on exit. Existing cards need no configuration changes. Restart HA and refresh the dashboard after updating.
 
 The card shows the camera name and hides the standard state label because the entity can remain idle during playback. Connection warnings, entity states and automations are unchanged.
 

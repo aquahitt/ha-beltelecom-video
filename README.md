@@ -2,7 +2,14 @@
 
 **Кто подъехал к дому?** Посмотрите на панель, где уже есть свет, погода и домофон. Интеграция выводит прямой эфир из «Видеоконтроля» Белтелекома в обычную карточку камеры.
 
+**Новое в 1.4.0** · [Три профиля просмотра](docs/guide.md#профили-просмотра) для общей панели, телефона и постоянного монитора. Таймер и кнопки теперь под кадром. Дату и время на видео видно целиком.
+
+<details>
+<summary>Посмотреть ролик первой версии</summary>
+
 [![Пример карточки камеры во дворе на панели Home Assistant. Нажмите, чтобы открыть видео.](docs/media/live.gif)](https://github.com/aquahitt/ha-beltelecom-video/releases/download/v1.0.0/demo.mp4)
+
+</details>
 
 [![Добавить в HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=aquahitt&repository=ha-beltelecom-video&category=integration)
 [![Проверки](https://github.com/aquahitt/ha-beltelecom-video/actions/workflows/checks.yml/badge.svg)](https://github.com/aquahitt/ha-beltelecom-video/actions/workflows/checks.yml)

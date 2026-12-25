@@ -25,7 +25,7 @@ with sync_playwright() as playwright:
               editor.addEventListener("config-changed", e => window.choice=e.detail.config.entity);
               document.body.append(editor);
             }""")
-            field = page.locator("select")
+            field = page.locator("select").first
             field.select_option("camera.b")
             field.focus()
             assert field.evaluate("""select => {
@@ -46,6 +46,99 @@ with sync_playwright() as playwright:
                 "choice==='camera.b' && document.documentElement.scrollWidth<=innerWidth"
             )
             assert box and box["height"] >= 48, (engine.name, width, box)
+            page.evaluate("""() => {
+              window.mounts = 0;
+              window.loadCardHelpers = async () => ({createCardElement() {
+                mounts++;
+                const view = document.createElement('div');
+                view.style.cssText = "display:block;aspect-ratio:16/9;background:green";
+                return view;
+              }});
+              window.cam = document.createElement('beltelecom-live');
+              cam.setConfig({entity:"camera.a"});
+              cam.hass = {language:"ru",states:{"camera.a":{state:"idle"}}};
+              document.body.append(cam);
+              HTMLElement.prototype.requestFullscreen = () => Promise.reject(Error("denied"));
+            }""")
+            expand = page.get_by_role("button", name="Развернуть видео")
+            expand.tap(timeout=1500)
+            stage = page.locator(".stage")
+            assert page.locator("dialog:modal").count() == 1
+            page.get_by_role("button", name="Увеличить").tap()
+            assert page.get_by_text("1.5×", exact=True).is_visible()
+            stage.evaluate("""el => {
+              const send = (type,id,x) => el.dispatchEvent(new PointerEvent(type,{
+                pointerId:id,clientX:x,clientY:100,bubbles:true
+              }));
+              send("pointerdown",1,100);
+              send("pointerdown",2,140);
+              send("pointermove",2,300);
+              send("pointerup",2,300);
+              send("pointermove",1,50);
+              send("pointercancel",1,50);
+            }""")
+            assert page.get_by_text("4×", exact=True).is_visible()
+            assert "translate(" in page.locator(".image").evaluate("el=>el.style.transform")
+            page.get_by_role("button", name="Сбросить масштаб").tap()
+            assert page.get_by_text("1×", exact=True).is_visible()
+            page.keyboard.press("Escape")
+            expand.wait_for(state="visible", timeout=1500)
+            assert page.evaluate(
+                "mounts === 1 && document.documentElement.scrollWidth<=innerWidth"
+            )
+            expand.tap()
+            page.evaluate("cam.hass={...cam.hass,connected:false}")
+            assert page.locator("dialog:modal").count() == 0
+            mode = page.locator("select.mode")
+            mode.evaluate("""el => el.getRootNode().host.addEventListener(
+                'config-changed', e => window.modeConfig = e.detail.config)""")
+            mode.select_option("on_demand", timeout=1800)
+            assert page.evaluate(
+                "modeConfig.playback==='on_demand' && modeConfig.stop_in_background"
+            )
+            page.get_by_role("checkbox", name="Загружать снимок при открытии").uncheck()
+            assert page.evaluate("modeConfig.auto_snapshot===false")
+            page.get_by_role("checkbox", name="Останавливать в фоне").uncheck()
+            assert page.evaluate(
+                "!modeConfig.stop_in_background && modeConfig.entity==='camera.b'"
+            )
+            page.evaluate("""() => {
+              window.snapshots = 0;
+              window.config = {entity:"camera.a", playback:"on_demand"};
+              window.demo = {language:"ru",states:{"camera.a":{state:"idle",attributes:{friendly_name:"Demo"}}},
+                fetchWithAuth:async path=>{
+                  if (path !== "/api/camera_proxy/camera.a") throw Error("unsafe path");
+                  snapshots++;
+                  return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"/>',
+                    {headers:{"Content-Type":"image/svg+xml"}});
+                }};
+              cam.setConfig(config);
+              cam.hass = demo;
+              cam.hass = demo;
+            }""")
+            start = page.get_by_role("button", name="Смотреть эфир")
+            start.wait_for(timeout=1800)
+            assert page.evaluate("mounts===1 && snapshots===1")
+            assert page.locator("beltelecom-viewer").count() == 0
+            page.get_by_role("button", name="Обновить снимок").tap(timeout=2200)
+            assert page.evaluate("snapshots===2")
+            snapshot_image = page.locator("beltelecom-live img")
+            snapshot_image.wait_for(state="visible", timeout=2200)
+            assert snapshot_image.evaluate("img=>img.naturalWidth===64")
+            start.tap()
+            expand.wait_for(timeout=2200)
+            page.get_by_role("button", name="Остановить эфир").tap()
+            assert page.evaluate("mounts===2 && snapshots===2")
+            assert start.is_visible()
+            page.evaluate("cam.hass={...demo,connected:false}")
+            assert not start.is_visible()
+            page.evaluate("cam.hass=demo")
+            assert start.is_visible()
+            page.evaluate("cam.setConfig({...config,auto_snapshot:false});cam.hass=demo")
+            assert page.evaluate("snapshots===2 && mounts===2")
+            assert start.is_visible()
+            page.get_by_role("button", name="Обновить снимок").tap()
+            assert page.evaluate("snapshots===3 && mounts===2")
             page.close()
         browser.close()
         print(engine.name, "OK")
